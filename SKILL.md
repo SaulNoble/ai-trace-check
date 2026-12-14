@@ -1,6 +1,6 @@
 ---
 name: ai-trace-check
-description: 检查 Word/WPS/Office 文档中的 AI 痕迹与文档卫生问题（只读，不改文件）。支持 .docx/.doc/.wps/.xlsx/.et/.pptx/.dps/.rtf/.pdf/.txt/.md。六类检查：①文本水印（零宽字符/隐藏文字/白字/水印形状）②图片水印（C2PA/EXIF/XMP/PNG文本块/AI生成标识）③代码痕迹（Markdown残留/AI注释/VBA宏）④脚本生成元数据（python-docx等生成器/ZIP取证/rsid缺失）⑤AI署名（Co-Authored-By Claude 等，含 git 历史）⑥编辑历史时间（创建修改时间/TotalTime/修订/批注）。当用户要求"检查文档AI痕迹/水印/元数据"、"文档是不是AI生成的"、"交付前自查"、"去AI署名前检查"时使用。
+description: 检查 Word/WPS/Office 文档与独立图片中的 AI 痕迹与文档卫生问题（只读，不改文件）。支持 .docx/.doc/.wps/.xlsx/.et/.pptx/.dps/.rtf/.pdf/.txt/.md 及 .png/.jpg/.webp/.tiff/.avif/.heic。六类检查：①文本水印（零宽字符/隐藏文字/白字/水印形状）②图片水印与 AI 生图取证（OpenAI ChatGPT/GPT-4o/DALL·E、Google Gemini/Imagen、Firefly、Midjourney、FLUX、SD/ComfyUI 及国标 AIGC 隐式标识，覆盖 C2PA/EXIF UserComment/XMP/PNG iTXt/WebP）③代码痕迹（Markdown残留/AI注释/VBA宏）④脚本生成元数据（python-docx等生成器/ZIP取证/rsid缺失）⑤AI署名（Co-Authored-By Claude 等，含 git 历史）⑥编辑历史时间（创建修改时间/TotalTime/修订/批注）。当用户要求"检查文档AI痕迹/水印/元数据"、"检查图片是不是AI生成的"、"交付前自查"、"去AI署名前检查"时使用。
 argument-hint: <文件或目录路径> [--git]
 ---
 
@@ -32,7 +32,7 @@ argument-hint: <文件或目录路径> [--git]
 | 类别 | 检查内容 |
 |---|---|
 | 1 文本水印 | 零宽字符(U+200B/200C/2060/FEFF/00AD)、Unicode 标签字符(U+E0000-E007F，可解码出隐藏水印原文)、不可见数学运算符(U+2061-2064)、隐藏文字(w:vanish)、白色文字、≤2pt 极小字号、页眉页脚水印形状(PowerPlusWaterMarkObject/v:textpath)、同形异义字符混用 |
-| 2 图片水印 | PNG tEXt/iTXt/zTXt（SD 的 parameters、ComfyUI 的 workflow）、JPEG EXIF Software/Artist、XMP digitalSourceType=trainedAlgorithmicMedia、C2PA/JUMBF 来源manifest、"AI生成"等显式标识、AI 工具名关键词；可见水印靠第 3 步目视 |
+| 2 图片水印 | 深度解析 OpenAI (ChatGPT/GPT-4o/gpt-image-1/DALL·E)、Google (Gemini/Imagen)、Adobe Firefly、Midjourney、Microsoft Designer、Meta AI、FLUX、xAI Grok、SD/ComfyUI/NovelAI/InvokeAI/Fooocus 与国产 AI（即梦/豆包/可灵/通义万相/元宝/文心一格等）生图痕迹：PNG `tEXt/iTXt/zTXt/caBX`、JPEG 多段 `APP11` C2PA / `EXIF UserComment` / `XMP`、WebP `EXIF/XMP/C2PA`、AVIF/HEIC、国标 GB/T 45225 `AIGC` JSON 隐式标识、常见 AI 尺寸；可见水印靠第 3 步目视 |
 | 3 代码痕迹 | Word 正文残留 Markdown（``` 围栏、**加粗**、## 标题、[链接](url)、表格竖线）、AI 代码注释口癖（"Here's the code"、"I've added"、placeholder）、VBA 宏项目及其中的 AI 关键词、嵌入对象 |
 | 4 脚本生成元数据 | app.xml Application（python-docx/Aspose/Pandoc/LibreOffice 等）、core.xml creator/lastModifiedBy、ZIP 条目时间全为 1980-01-01、无 rsid 修订标识、无 thumbnail、custom.xml 自定义属性、WPS 的 KSO* 属性（正常痕迹，非 AI） |
 | 5 AI 署名 | 全文/元数据中的 Co-Authored-By: Claude、noreply@anthropic.com、🤖 Generated with、ChatGPT/Copilot 等署名；--git 时扫描全部提交的 message/author/committer，并检测作者时间≠提交者时间（历史重写信号） |
@@ -48,6 +48,6 @@ argument-hint: <文件或目录路径> [--git]
 ## 局限性
 
 - 不做文风统计学鉴定（无法判断"文字像不像 AI 写的"），只查客观痕迹。
-- 图片可见水印依赖目视复核；深度隐写术不在范围内。
+- 图片可见水印依赖目视复核；深度像素级隐写（如 SynthID 等专有不可见像素水印）不在离线元数据检测范围内。
 - OLE 二进制格式解析为尽力而为；加密/受保护文档无法读取内容。
 - 关键词命中需人工语境判断，避免误报。

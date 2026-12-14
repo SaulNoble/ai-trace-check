@@ -9,6 +9,7 @@ Word / WPS / Office 文档 **AI 痕迹与文档卫生只读检查工具**（Agen
 - **Word / WPS 文字**：`.docx` `.doc` `.wps` `.docm` `.dotx` `.dot` `.rtf`
 - **Excel / WPS 表格**：`.xlsx` `.xls` `.xlsm` `.et` `.ett` `.csv`
 - **PowerPoint / WPS 演示**：`.pptx` `.ppt` `.pptm` `.dps` `.dpt`
+- **独立图片**：`.png` `.jpg` `.jpeg` `.webp` `.tif` `.tiff` `.avif` `.heic` `.heif`
 - **其他**：`.pdf` `.txt` `.md`
 - **Git 仓库**：配合 `--git` 扫描提交历史中的 AI 署名与时间异常
 
@@ -17,7 +18,7 @@ Word / WPS / Office 文档 **AI 痕迹与文档卫生只读检查工具**（Agen
 | 类别 | 检查内容 |
 |---|---|
 | 1. 文本水印 | 零宽字符（ZWSP / ZWNJ / WJ / BOM / 软连字符）、Unicode 标签字符隐写（支持解码原文）、不可见数学运算符、隐藏文字（`w:vanish`）、白色文字、极小字号（≤2pt）、页眉页脚水印形状、拉丁/西里尔同形字符混用 |
-| 2. 图片水印 | PNG `tEXt/iTXt/zTXt`（Stable Diffusion `parameters`、ComfyUI `workflow`）、JPEG EXIF、XMP `digitalSourceType=trainedAlgorithmicMedia`、C2PA / JUMBF 来源清单、AI 工具关键词；支持导出内嵌图片供人工目视复核可见水印 |
+| 2. 图片水印与 AI 生图 | 深度解析 OpenAI（ChatGPT / GPT-4o / `gpt-image-1` / DALL·E）、Google（Gemini / Imagen）、Adobe Firefly、Midjourney、Microsoft Designer、Meta AI、FLUX、xAI Grok、Stable Diffusion / ComfyUI / NovelAI 及国产 AI（即梦/豆包/可灵/通义万相/元宝/文心一格等）的生图痕迹：覆盖 C2PA / JUMBF（含 PNG `caBX`、JPEG 多段 `APP11`、WebP `C2PA`、AVIF/HEIC）、XMP `digitalSourceType=trainedAlgorithmicMedia`、EXIF `UserComment`、PNG 压缩 `iTXt`、国标 GB/T 45225 `AIGC` JSON 隐式标识；支持独立图片直接扫描与文档内嵌图片导出目视复核 |
 | 3. 代码痕迹 | 正文残留 Markdown 语法（围栏代码块、`**加粗**`、`## 标题` 等）、AI 代码注释口癖、VBA 宏项目及嵌入对象 |
 | 4. 脚本生成元数据 | `app.xml` 生成器标识（`python-docx` / `Pandoc` / `Aspose` / `LibreOffice` 等）、`core.xml` 作者信息、ZIP 时间戳异常（如全为 `1980-01-01`）、缺失 `rsid` 修订标识、WPS `KSO*` 属性 |
 | 5. AI 署名 | 正文、元数据及 Git 历史中的 `Co-Authored-By: Claude`、`noreply@anthropic.com`、`🤖 Generated with`、ChatGPT / Copilot 等署名，以及作者时间与提交时间不一致的历史重写信号 |
@@ -73,7 +74,8 @@ git clone https://github.com/SaulNoble/ai-trace-check.git ~/.claude/skills/ai-tr
 ai-trace-check/
 ├── SKILL.md                  # Agent Skill 规范与执行指引
 ├── scripts/
-│   └── check_ai_traces.py    # 纯标准库只读检查脚本
+│   ├── check_ai_traces.py    # 纯标准库只读检查主脚本
+│   └── image_ai_check.py     # OpenAI / 多平台 AI 生图取证模块
 ├── README.md
 └── LICENSE
 ```
