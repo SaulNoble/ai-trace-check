@@ -1,6 +1,6 @@
 ---
 name: ai-trace-check
-description: 检查 Word/WPS/Office 文档与独立图片中的 AI 痕迹与文档卫生问题（只读，不改文件）。支持 .docx/.doc/.wps/.xlsx/.et/.pptx/.dps/.rtf/.pdf/.txt/.md 及 .png/.jpg/.webp/.tiff/.avif/.heic。六类检查：①文本水印（零宽字符/隐藏文字/白字/水印形状）②图片水印与 AI 生图取证（OpenAI ChatGPT/GPT-4o/DALL·E、Google Gemini/Imagen、Firefly、Midjourney、FLUX、SD/ComfyUI 及国标 AIGC 隐式标识，覆盖 C2PA/EXIF UserComment/XMP/PNG iTXt/WebP）③代码痕迹（Markdown残留/AI注释/VBA宏）④脚本生成元数据（python-docx等生成器/ZIP取证/rsid缺失）⑤AI署名（Co-Authored-By Claude 等，含 git 历史）⑥编辑历史时间（创建修改时间/TotalTime/修订/批注）。当用户要求"检查文档AI痕迹/水印/元数据"、"检查图片是不是AI生成的"、"交付前自查"、"去AI署名前检查"时使用。
+description: 检查 Word/WPS/Office 文档与独立图片中的 AI 痕迹与文档卫生问题（只读，不改文件）。支持 .docx/.doc/.wps/.xlsx/.et/.pptx/.dps/.rtf/.pdf/.txt/.md 及 .png/.jpg/.webp/.tiff/.avif/.heic/.svg。六类检查：①文本水印（零宽字符/ZWJ/NNBSP U+202F/Bidi/变体选择符补充区/隐藏文字/近白与同色字/水印形状/西里尔与希腊同形词）②图片水印与 AI 生图取证（OpenAI ChatGPT/GPT-4o/DALL·E、Google Gemini/Imagen、Firefly、Midjourney、FLUX、SD/ComfyUI、SVG 及国标 AIGC 隐式标识，覆盖 C2PA 分级/EXIF UserComment 与 GPS 隐私/XMP/IPTC/Word-PPT 图片 Alt-Text/PDF 内嵌图）③代码痕迹（Word 正文 Markdown 残留/AI 注释/VBA 宏）④脚本生成元数据（python-docx 等生成器/ZIP 取证/rsid 缺失/PPT 隐藏页/Excel 隐藏表/本机路径与草稿占位符/加密 OOXML 识别）⑤AI 署名（Co-Authored-By Claude、utm_source=chatgpt.com 等 AI 链接追踪、git 历史）⑥编辑历史时间（创建修改时间/TotalTime/修订/Word-PPT-Excel-PDF 批注）。当用户要求"检查文档AI痕迹/水印/元数据"、"检查图片是不是AI生成的"、"交付前自查"、"去AI署名前检查"时使用。
 argument-hint: <文件或目录路径> [--git]
 ---
 
@@ -11,10 +11,15 @@ argument-hint: <文件或目录路径> [--git]
 ## 执行步骤
 
 1. **确定目标**：用户给的文件或目录。目录会递归扫描支持的扩展名。
-2. **运行脚本**（纯标准库，无需安装依赖）：
+2. **运行脚本**（纯标准库，无需安装依赖；Windows 用 `python` 与临时目录，macOS/Linux 用 `python3` 与 `/tmp`）：
    ```bash
-   python3 ~/.claude/skills/ai-trace-check/scripts/check_ai_traces.py <路径...> \
+   # macOS / Linux（以 skill 所在目录为准）
+   python3 <skill_dir>/scripts/check_ai_traces.py <路径...> \
      --images-out /tmp/ai_trace_images --git
+
+   # Windows PowerShell
+   python <skill_dir>\scripts\check_ai_traces.py <路径...> `
+     --images-out $env:TEMP\ai_trace_images --git
    ```
    - `--images-out DIR`：提取文档内嵌图片到该目录，供下一步目视复核
    - `--git`：若目标在 git 仓库内，同时扫描提交历史中的 AI 署名
@@ -31,12 +36,12 @@ argument-hint: <文件或目录路径> [--git]
 
 | 类别 | 检查内容 |
 |---|---|
-| 1 文本水印 | 零宽字符(U+200B/200C/2060/FEFF/00AD)、Unicode 标签字符(U+E0000-E007F，可解码出隐藏水印原文)、不可见数学运算符(U+2061-2064)、隐藏文字(w:vanish)、白色文字、≤2pt 极小字号、页眉页脚水印形状(PowerPlusWaterMarkObject/v:textpath)、同形异义字符混用 |
-| 2 图片水印 | 深度解析 OpenAI (ChatGPT/GPT-4o/gpt-image-1/DALL·E)、Google (Gemini/Imagen)、Adobe Firefly、Midjourney、Microsoft Designer、Meta AI、FLUX、xAI Grok、SD/ComfyUI/NovelAI/InvokeAI/Fooocus 与国产 AI（即梦/豆包/可灵/通义万相/元宝/文心一格等）生图痕迹：PNG `tEXt/iTXt/zTXt/caBX`、JPEG 多段 `APP11` C2PA / `EXIF UserComment` / `XMP`、WebP `EXIF/XMP/C2PA`、AVIF/HEIC、国标 GB/T 45225 `AIGC` JSON 隐式标识、常见 AI 尺寸；可见水印靠第 3 步目视 |
-| 3 代码痕迹 | Word 正文残留 Markdown（``` 围栏、**加粗**、## 标题、[链接](url)、表格竖线）、AI 代码注释口癖（"Here's the code"、"I've added"、placeholder）、VBA 宏项目及其中的 AI 关键词、嵌入对象 |
-| 4 脚本生成元数据 | app.xml Application（python-docx/Aspose/Pandoc/LibreOffice 等）、core.xml creator/lastModifiedBy、ZIP 条目时间全为 1980-01-01、无 rsid 修订标识、无 thumbnail、custom.xml 自定义属性、WPS 的 KSO* 属性（正常痕迹，非 AI） |
-| 5 AI 署名 | 全文/元数据中的 Co-Authored-By: Claude、noreply@anthropic.com、🤖 Generated with、ChatGPT/Copilot 等署名；--git 时扫描全部提交的 message/author/committer，并检测作者时间≠提交者时间（历史重写信号） |
-| 6 编辑历史时间 | created==modified、修改早于创建、未来时间、TotalTime=0 但字数上千、revision≤1、修订记录(w:ins/w:del)及作者、批注及作者/日期、people.xml、RTF \edmins、OLE SummaryInformation 的编辑时长/创建保存时间 |
+| 1 文本水印 | 零宽字符(ZWSP/ZWNJ/孤立ZWJ/WJ/BOM/软连字符)、特殊空白符(U+202F NNBSP 等)、双向控制符(Bidi)、Unicode 标签字符(U+E0000-E007F，可解码原文)、变体选择符补充区(U+E0100-E01EF)、不可见数学运算符(U+2061-2064)、隐藏文字(w:vanish/w:webHidden)、纯白/近白/与底纹同色文字、≤2pt 极小字号、页眉页脚水印形状、拉丁与西里尔/希腊同形字符混用 |
+| 2 图片水印 | 深度解析 OpenAI (ChatGPT/GPT-4o/gpt-image-1/DALL·E)、Google (Gemini/Imagen)、Adobe Firefly、Midjourney、Microsoft Designer、Meta AI、FLUX、xAI Grok、SD/ComfyUI/NovelAI/InvokeAI/Fooocus 与国产 AI（即梦/豆包/可灵/通义万相/元宝/文心一格等）生图痕迹：PNG `tEXt/iTXt/zTXt/caBX`、JPEG 多段 `APP11` C2PA（区分 AI 与相机实拍）/ `APP13` IPTC / `ExtendedXMP` / `EXIF UserComment` 与 GPS 隐私、WebP、AVIF/HEIC、SVG 矢量图、Word/PPT 图片 Alt-Text (`docPr`/`cNvPr`)、PDF 内嵌图片、国标 GB/T 45225 `AIGC` JSON 隐式标识；可见水印靠第 3 步目视 |
+| 3 代码痕迹 | 非 Markdown 文档正文残留 Markdown（``` 围栏、**加粗**、## 标题、[链接](url)、表格竖线）、AI 代码注释口癖、VBA 宏项目及其中的 AI 关键词、嵌入对象 |
+| 4 脚本生成元数据 | app.xml Application（python-docx/Aspose/Pandoc/LibreOffice 等）、core.xml、ZIP 时间戳、无 rsid 修订标识、PPT 隐藏幻灯片、Excel 隐藏工作表与外部连接、加密 OOXML 识别、本机路径泄露与草稿占位符、WPS 的 KSO* 属性（正常痕迹，非 AI） |
+| 5 AI 署名 | 全文/元数据/超链接(`.rels` 与 PDF `/URI`)中的 Co-Authored-By: Claude、`utm_source=chatgpt.com` / `oaiusercontent.com`、noreply@anthropic.com、🤖 Generated with、ChatGPT/Copilot 等；--git 时仅扫描目标所在仓库提交历史，并检测作者时间≠提交者时间 |
+| 6 编辑历史时间 | created==modified、修改早于创建、未来时间（含 OOXML 与 PDF）、TotalTime=0 但字数上千、revision≤1、修订记录、Word/PPT/Excel/PDF 批注及作者、people.xml、RTF \edmins、OLE SummaryInformation / DocumentSummaryInformation |
 
 ## 清理边界（重要）
 

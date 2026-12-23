@@ -10,7 +10,7 @@ import re
 import struct
 import zlib
 
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".avif", ".heic", ".heif"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".avif", ".heic", ".heif", ".svg"}
 
 AI_IMAGE_DIMS = {
     (1024, 1024), (512, 512), (768, 768), (2048, 2048),
@@ -27,7 +27,7 @@ AI_IMAGE_PROVIDERS = [
     ("Google AI (Gemini / Imagen)",
      re.compile(r"(?i)(made with google ai|\bimagen(?:\s*[234])?\b|\bgemini\b|\bsynthid\b|google\s+c2pa)")),
     ("Adobe Firefly",
-     re.compile(r"(?i)\b(adobe\s+firefly|firefly)\b")),
+     re.compile(r"(?i)\badobe\s+firefly\b")),
     ("Midjourney",
      re.compile(r"(?i)\bmidjourney\b")),
     ("Microsoft Designer / Bing",
@@ -37,13 +37,13 @@ AI_IMAGE_PROVIDERS = [
     ("Black Forest Labs (FLUX)",
      re.compile(r"(?i)(black\s+forest\s+labs|\bbfl\.ai\b|\bflux[\.\-](?:1|pro|dev|schnell|kontext)\b)")),
     ("xAI (Grok / Aurora)",
-     re.compile(r"(?i)(\bxai\b|\bgrok\b|\baurora\b)")),
+     re.compile(r"(?i)(\bxai\b|\bgrok\b|\bxai\s+aurora\b)")),
     ("Stable Diffusion / ComfyUI / WebUI",
      re.compile(r"(?i)(stable\s*diffusion|\bcomfyui\b|\bautomatic1111\b|\bnovelai\b|\binvokeai\b|\bfooocus\b|\bswarmui\b|\bsdxl\b|\bcivitai\b)")),
     ("Ideogram / Recraft / Leonardo",
      re.compile(r"(?i)\b(ideogram|recraft|leonardo\.ai|runway|pika|deepai|nightcafe|craiyon|getimg)\b")),
     ("国产 AI 生图 (即梦/豆包/可灵/万相/元宝/一格/智谱)",
-     re.compile(r"(?i)(即梦|dreamina|jimeng|seedream|豆包|doubao|可灵|\bkling\b|kolors|通义万相|wanxiang|qwen-image|文心一格|ernie-vilg|混元|hunyuan|腾讯元宝|智谱|cogview|海螺|liblib)")),
+     re.compile(r"(?i)(即梦|dreamina|jimeng|seedream|豆包|doubao|可灵|\bkling\b|kolors|通义万相|wanxiang|qwen-image|文心一格|ernie-vilg|混元|hunyuan|腾讯元宝|智谱|cogview|海螺\s*ai|hailuo\s*ai|liblib)")),
 ]
 
 AI_SOURCE_TYPES = {
@@ -83,6 +83,9 @@ def is_image_magic(head):
         b"avif", b"avis", b"heic", b"heix", b"hevc", b"mif1", b"msf1"
     ):
         return "bmff"
+    stripped = head.lstrip()
+    if stripped.startswith(b"<svg") or (stripped.startswith(b"<?xml") and b"<svg" in head[:512].lower()):
+        return "svg"
     return None
 
 
@@ -125,6 +128,8 @@ def jpeg_segments(data):
         if marker == 0xDA:
             break
         ln = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+        if ln < 2:
+            break
         yield marker, data[pos + 4:pos + 2 + ln]
         pos += 2 + ln
 
@@ -192,6 +197,8 @@ def exif_parse(data):
             tag, typ, cnt = struct.unpack(endian + "HHI", data[e:e + 8])
             if tag == 0x8769:
                 exif_ifd_off = struct.unpack(endian + "I", data[e + 8:e + 12])[0]
+            elif tag == 0x8825:
+                out["_HasGPS"] = "true"
             elif tag in ifd0_names:
                 vo = struct.unpack(endian + "I", data[e + 8:e + 12])[0] if cnt > 4 else e + 8
                 raw = data[vo:vo + cnt]
@@ -228,7 +235,8 @@ def analyze_c2pa(raw_bytes, rep, loc, container_label):
     details = []
     if providers:
         details.append("识别平台: " + ", ".join(providers))
-    if re.search(r"(?i)truepic", joined):
+    is_truepic = bool(re.search(r"(?i)truepic", joined))
+    if is_truepic:
         details.append("签发机构含 Truepic（OpenAI 等平台常用 C2PA 签名服务）")
 
     # 匹配 IPTC digitalSourceType
@@ -236,6 +244,7 @@ def analyze_c2pa(raw_bytes, rep, loc, container_label):
     src_hits = [desc for key, desc in AI_SOURCE_TYPES.items() if key in low]
     if src_hits:
         details.append("来源声明: " + "; ".join(dict.fromkeys(src_hits)))
+    is_camera_capture = ("digitalcapture" in low) and not src_hits
 
     # 提取 c2pa.actions / claim_generator 片段
     m_gen = re.search(r"claim_generator[^\x00-\x1f]{0,12}([A-Za-z0-9_./\-\u00b7 ]{3,80})", text)
@@ -247,14 +256,19 @@ def analyze_c2pa(raw_bytes, rep, loc, container_label):
     if "c2pa.created" in low:
         details.append("动作: c2pa.created")
 
+    is_ai_confirmed = bool(providers or src_hits or is_truepic)
+    sev = "high" if is_ai_confirmed else "info"
     title = f"{container_label} 含 C2PA 内容凭证"
     if providers:
         title += f" — {providers[0]}"
+    elif is_camera_capture:
+        title += "（相机实拍/非 AI 声明）"
     rep.add(
-        2, "high", title,
-        " | ".join(details) if details else "内容凭证 manifest，可能记录 AI 生成来源",
+        2, sev, title,
+        " | ".join(details) if details else "内容凭证 manifest（未检出 AI 生成声明，可能为相机或修图软件签名）",
         loc,
     )
+    return is_ai_confirmed
 
 
 def analyze_xmp(xmp_text, rep, loc):
@@ -348,15 +362,35 @@ def analyze_gen_metadata(k, v, rep, loc):
     return False
 
 
+def scan_svg_data(name, data, rep, text_scan_fn=None):
+    """检查 SVG 矢量图中的注释、元数据、AI 工具标识与生成痕迹。"""
+    loc = f"SVG 图片 {name}"
+    text = data.decode("utf-8", "replace")
+    comments = re.findall(r"<!--(.*?)-->", text, re.S)
+    if comments:
+        joined = " | ".join(_snip(c, 80) for c in comments[:5])
+        rep.add(2, "info", f"SVG 含注释 ×{len(comments)}", joined, loc)
+    providers = detect_providers(text)
+    if providers:
+        rep.add(2, "high", "SVG 源码命中 AI 平台标识", ", ".join(providers), loc)
+    analyze_aigc_json(text, rep, loc, source="SVG")
+    if text_scan_fn:
+        text_scan_fn(text, rep, loc)
+
+
 # ---------- 统一图片入口 ----------
-def scan_image_data(name, data, rep, kw_scan_fn=None):
-    """全面扫描单张图片（PNG/JPEG/WebP/TIFF/AVIF/HEIC）的 AI 生图痕迹。"""
+def scan_image_data(name, data, rep, kw_scan_fn=None, text_scan_fn=None):
+    """全面扫描单张图片（PNG/JPEG/WebP/TIFF/AVIF/HEIC/SVG）的 AI 生图痕迹。"""
     loc = f"图片 {name}"
     dims = None
     meta_hits = []
     c2pa_buf = []
     c2pa_label = None
-    fmt = is_image_magic(data[:16])
+    ext_xmp_buf = []
+    fmt = is_image_magic(data[:512])
+    if fmt == "svg":
+        scan_svg_data(name, data, rep, text_scan_fn=text_scan_fn)
+        return
 
     if fmt == "png":
         for typ, chunk in png_chunks(data):
@@ -390,8 +424,14 @@ def scan_image_data(name, data, rep, kw_scan_fn=None):
             if marker == 0xE1 and seg[:6] == b"Exif\x00\x00":
                 for k, v in exif_parse(seg[6:]).items():
                     meta_hits.append((f"EXIF:{k}", v))
+            elif marker == 0xE1 and b"ns.adobe.com/xmp/extension/" in seg[:60]:
+                ext_xmp_buf.append(seg[75:] if len(seg) > 75 else seg)
             elif marker == 0xE1 and b"ns.adobe.com/xap" in seg[:60]:
                 meta_hits.extend(analyze_xmp(seg.decode("utf-8", "replace"), rep, loc))
+            elif marker == 0xED and b"Photoshop 3.0" in seg[:20]:
+                iptc_txt = " ".join(re.findall(r"[A-Za-z0-9_.:/\- ]{4,120}", seg.decode("utf-8", "replace")))
+                if iptc_txt:
+                    meta_hits.append(("JPEG:IPTC", iptc_txt))
             elif marker == 0xEB and (
                 b"jumb" in seg[:60] or b"c2pa" in seg[:60] or b"JP\x01\x01" in seg[:8] or c2pa_buf
             ):
@@ -428,31 +468,42 @@ def scan_image_data(name, data, rep, kw_scan_fn=None):
             idx = data.find(b"jumb")
             c2pa_buf.append(data[max(0, idx - 8):] if idx >= 0 else data)
 
+    if ext_xmp_buf:
+        meta_hits.extend(analyze_xmp(b"".join(ext_xmp_buf).decode("utf-8", "replace"), rep, loc))
+
     # C2PA 统一深度解析（合并多段 APP11 / caBX）
+    structured_ai_hit = False
     if c2pa_buf:
-        analyze_c2pa(b"".join(c2pa_buf), rep, loc, c2pa_label or "图片")
-    elif b"c2pa" in data.lower():
-        analyze_c2pa(data, rep, loc, "图片原始字节")
+        structured_ai_hit = analyze_c2pa(b"".join(c2pa_buf), rep, loc, c2pa_label or "图片")
+    elif b"urn:c2pa" in data or b"c2pa.actions" in data:
+        structured_ai_hit = analyze_c2pa(data, rep, loc, "图片原始字节")
 
     # 逐项元数据判定
     for k, v in meta_hits:
+        if k.endswith(":_HasGPS"):
+            rep.add(2, "low", "EXIF 含 GPS 定位信息（隐私卫生）", "图片包含地理位置元数据，对外交付前建议核查", loc)
+            continue
         if analyze_gen_metadata(k, v, rep, loc):
+            structured_ai_hit = True
             continue
         kl = k.lower()
         providers = detect_providers(v)
         if providers:
+            structured_ai_hit = True
             rep.add(2, "high", f"图片元数据命中 AI 生图平台 ({k})", f"{', '.join(providers)} | {_snip(v, 180)}", loc)
         elif any(t in kl for t in (
             "software", "creatortool", "artist", "comment", "description",
             "parameters", "workflow", "prompt", "creator", "credit", "source", "usercomment",
         )):
             ai_phrase = re.search(r"(?i)(made with ai|generated by ai|ai[- ]generated|trainedalgorithmicmedia)", v or "")
+            if ai_phrase:
+                structured_ai_hit = True
             rep.add(2, "high" if ai_phrase else "info", f"图片元数据 {k}", _snip(v, 200), loc)
         else:
             rep.add(2, "info", f"图片元数据 {k}", _snip(v, 120), loc)
 
-    # 兜底字节关键词扫描（未触发 C2PA 时仍可捕获非标准嵌入字符串）
-    if kw_scan_fn:
+    # 兜底字节关键词扫描（未命中结构化高危时捕获非标准嵌入字符串，避免重复告警）
+    if kw_scan_fn and not structured_ai_hit:
         kw_scan_fn(data, rep, loc, cat=2)
 
     if dims:
